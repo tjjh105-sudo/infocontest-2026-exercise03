@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智慧電梯調度系統 - 臺中市數位學習版 v6.1</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --floor-height: 55px;
+            --num-floors: 10;
+            --move-speed: 1s;
+        }
+        .elevator-shaft {
+            height: calc(var(--floor-height) * var(--num-floors));
+            width: 70px;
+            background: #f1f5f9;
+            position: relative;
+            border-left: 1px solid #cbd5e1;
+            border-right: 1px solid #cbd5e1;
+        }
+        .elevator-car {
+            width: 60px;
+            height: 48px;
+            position: absolute;
+            bottom: 0;
+            left: 5px;
+            transition: bottom var(--move-speed) linear;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            border-radius: 4px;
+            font-size: 10px;
+            color: white;
+            z-index: 10;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+        .elevator-e1, .elevator-e2 { background-color: #3b82f6; }
+        .elevator-e3 { background-color: #f59e0b; border: 2px solid #b45309; }
+        
+        .floor-row { height: var(--floor-height); border-bottom: 1px solid #f8fafc; display: flex; align-items: center; }
+        .floor-label { width: 40px; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #64748b; font-size: 0.75rem; }
+        .passenger-waiting { display: flex; gap: 4px; padding: 0 10px; flex-wrap: wrap; min-height: var(--floor-height); }
+        .icon-person { font-size: 1.2rem; cursor: default; transition: all 0.2s ease; }
+        .is-disabled { color: #dc2626; filter: drop-shadow(0 0 2px white); }
+        
+        @keyframes pulse { 0% { opacity: 1; transform: scale(1); } 50% { opacity: 0.8; transform: scale(1.05); } 100% { opacity: 1; transform: scale(1); } }
+        .door-open { animation: pulse 1s infinite; border: 2px solid #10b981 !important; }
+
+        /* 導覽員動畫 */
+        @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        .avatar-bob { animation: bob 3s ease-in-out infinite; }
+        .speaking { filter: drop-shadow(0 0 25px rgba(59, 130, 246, 0.8)); transform: scale(1.05); }
+
+        #log-box::-webkit-scrollbar { width: 6px; }
+        #log-box::-webkit-scrollbar-track { background: #111827; }
+        #log-box::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+        #intro-overlay { background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(12px); }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen p-4 font-sans overflow-hidden text-slate-800">
+
+    <!-- 導覽員簡介畫面 -->
+    <div id="intro-overlay" class="fixed inset-0 z-50 flex items-center justify-center p-6 transition-opacity duration-500">
+        <div class="bg-white rounded-[40px] shadow-2xl max-w-3xl w-full p-10 text-center transform transition-all border border-slate-100">
+            <!-- 導覽員頭像 -->
+            <div id="guide-avatar" class="avatar-bob mb-6 relative inline-block transition-all duration-300">
+                <div class="w-32 h-32 bg-blue-500 rounded-full mx-auto flex items-center justify-center overflow-hidden border-4 border-blue-50 shadow-xl">
+                    <svg width="100" height="100" viewBox="0 0 100 100" class="text-white">
+                        <circle cx="50" cy="45" r="35" fill="currentColor"/>
+                        <rect x="35" y="70" width="30" height="20" rx="10" fill="currentColor"/>
+                        <circle cx="40" cy="40" r="5" fill="#0f172a"/>
+                        <circle cx="60" cy="40" r="5" fill="#0f172a"/>
+                        <path id="mouth" d="M40 55 Q50 65 60 55" stroke="#0f172a" stroke-width="3" fill="none" stroke-linecap="round"/>
+                    </svg>
+                </div>
+                <div class="absolute -bottom-2 right-2 bg-green-500 w-7 h-7 rounded-full border-4 border-white shadow-md"></div>
+            </div>
+
+            <h2 class="text-3xl font-black text-slate-800 mb-2">我是導覽員 小智！熱血模式啟動！</h2>
+            <p class="text-blue-600 font-bold mb-6 tracking-wide text-sm uppercase">Taichung City Digital Learning Support Office</p>
+            
+            <div class="text-left bg-slate-50 p-8 rounded-3xl mb-8 border border-slate-200 shadow-inner relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-2 h-full bg-blue-500"></div>
+                <p id="intro-text" class="text-slate-600 text-lg leading-relaxed font-medium">
+                    歡迎來到臺中市中小學數位學習推動辦公室！我是導覽員小智，準備好體驗最高效率的智慧調度系統了嗎？
+                    這裡 10 層樓的垂直交通，就掌握在我精準的調度邏輯中！
+                    一般梯 E1、E2 將提供極速運送，而 E3 友善電梯則是我們對行動不便者的貼心承諾。
+                    讓我們運用數位科技，打造最順暢的學習環境，立即開始監控吧！
+                </p>
+            </div>
+            
+            <div id="voice-status" class="flex flex-col items-center gap-4 mb-8">
+                <div class="flex flex-wrap justify-center gap-4">
+                    <button id="activate-tts-btn" class="px-8 py-4 bg-blue-600 text-white rounded-full font-black text-sm hover:bg-blue-700 transition active:scale-95 flex items-center gap-2 shadow-lg shadow-blue-200">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a9 9 0 010 12.73" />
+                        </svg>
+                        啟動語音導覽
+                    </button>
+                    <!-- 重複聆聽按鈕 -->
+                    <button id="repeat-tts-btn" class="hidden px-8 py-4 bg-amber-100 text-amber-700 rounded-full font-black text-sm hover:bg-amber-200 transition active:scale-95 flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        重複聆聽
+                    </button>
+                    <button id="skip-intro-btn" class="px-8 py-4 bg-slate-100 text-slate-500 rounded-full font-black text-sm hover:bg-slate-200 transition active:scale-95">
+                        直接進入監控中心
+                    </button>
+                </div>
+                
+                <div id="speaking-indicator" class="hidden flex items-center gap-2 text-blue-600 font-bold">
+                    <div class="flex gap-1 items-end h-6">
+                        <div class="w-1.5 h-3 bg-blue-500 rounded-full animate-bounce"></div>
+                        <div class="w-1.5 h-6 bg-blue-600 rounded-full animate-bounce" style="animation-delay: 0.1s"></div>
+                        <div class="w-1.5 h-4 bg-blue-500 rounded-full animate-bounce" style="animation-delay: 0.2s"></div>
+                        <div class="w-1.5 h-7 bg-blue-600 rounded-full animate-bounce" style="animation-delay: 0.3s"></div>
+                    </div>
+                    <span id="tts-label" class="text-sm">小智正在極速解說中...</span>
+                </div>
+            </div>
+
+            <button id="start-btn" class="w-full py-5 bg-slate-200 text-slate-400 rounded-2xl font-black text-xl cursor-not-allowed transition shadow-2xl active:scale-95" disabled>
+                請先聽取說明或跳過
+            </button>
+        </div>
+    </div>
+
+    <div class="max-w-[1450px] mx-auto h-[92vh] flex flex-col gap-4">
+        <header class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex justify-between items-center">
+            <div class="flex items-center gap-4">
+                <div class="bg-blue-600 text-white p-2.5 rounded-xl shadow-lg">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+                </div>
+                <div>
+                    <h1 class="text-xl font-black text-slate-800 tracking-tight">臺中市數位學習推動辦公室</h1>
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+                        <span class="text-[10px] text-slate-400 uppercase font-black tracking-tighter">Smart Office Monitor v6.1</span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex items-center gap-6 bg-slate-50 p-2 px-4 rounded-2xl border border-slate-200 shadow-inner">
+                <div class="flex flex-col w-64">
+                    <div class="flex justify-between items-center mb-1">
+                        <label class="text-[11px] font-black text-slate-500">出現速率：<span id="rate-value" class="text-blue-600">--</span> 秒 / 組</label>
+                        <span id="rate-display" class="text-[10px] font-black text-blue-600 px-2 bg-blue-100 rounded-full">一般</span>
+                    </div>
+                    <input type="range" id="spawn-rate" min="1" max="10" value="5" class="w-full h-1.5 bg-slate-300 rounded-lg appearance-none cursor-pointer accent-blue-600" oninput="updateRateUI(this.value)">
+                </div>
+                <div class="h-10 w-[1px] bg-slate-200"></div>
+                <div class="flex gap-2">
+                    <button onclick="manualSpawn()" class="bg-slate-800 text-white px-5 py-2.5 rounded-xl text-xs font-black hover:bg-slate-700 active:scale-95 transition shadow-sm">＋ 手動呼叫</button>
+                    <button onclick="clearWaiting()" class="bg-rose-500 text-white px-5 py-2.5 rounded-xl text-xs font-black hover:bg-rose-600 active:scale-95 transition shadow-sm">⟲ 清空</button>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-1 flex gap-4 overflow-hidden">
+            <section class="w-[280px] bg-white rounded-2xl shadow-sm border border-slate-200 flex flex-col p-4">
+                <h3 class="text-xs font-black text-slate-400 mb-4 uppercase tracking-widest flex items-center gap-2"><span class="w-2 h-2 bg-blue-500 rounded-full"></span> Elevator</h3>
+                <div class="flex-1 flex gap-2 relative border-t border-b border-slate-100">
+                    <div class="absolute inset-0 flex flex-col-reverse pointer-events-none">
+                        <div class="floor-row border-none"><div class="floor-label text-[10px]">1F</div></div>
+                        <div class="floor-row border-none"><div class="floor-label text-[10px]">2F</div></div>
+                        <div class="floor-row border-none"><div class="floor-label text-[10px]">3F</div></div>
+                        <div class="floor-row border-none"><div class="floor-label text-[10px]">4F</div></div>
+                        <div class="floor-row border-none"><div class="floor-label text-[10px]">5F</div></div>
+                        <div class="floor-row border-none"><div class="floor-label text-[10px]">6F</div></div>
+                        <div class="floor-row border-none"><div class="floor-label text-[10px]">7F</div></div>
+                        <div class="floor-row border-none"><div class="floor-label text-[10px]">8F</div></div>
+                        <div class="floor-row border-none"><div class="floor-label text-[10px]">9F</div></div>
+                        <div class="floor-row border-none"><div class="floor-label text-[10px] text-blue-600 font-black">10F</div></div>
+                    </div>
+                    <div class="flex-1 flex justify-around pl-10">
+                        <div class="elevator-shaft" id="shaft-0"><div id="elevator-0" class="elevator-car elevator-e1"><span class="font-black text-[10px]">E1</span><span id="e0-cap" class="opacity-80 scale-75">0/8</span></div></div>
+                        <div class="elevator-shaft" id="shaft-1"><div id="elevator-1" class="elevator-car elevator-e1"><span class="font-black text-[10px]">E2</span><span id="e1-cap" class="opacity-80 scale-75">0/8</span></div></div>
+                        <div class="elevator-shaft" id="shaft-2"><div id="elevator-2" class="elevator-car elevator-e3"><span class="font-black text-[10px]">E3 ♿</span><span id="e2-cap" class="opacity-80 scale-75">0/6</span></div></div>
+                    </div>
+                </div>
+            </section>
+            <section class="flex-1 bg-white rounded-2xl shadow-sm border border-slate-200 flex flex-col p-4 overflow-hidden">
+                <h3 class="text-xs font-black text-slate-400 mb-4 uppercase tracking-widest flex items-center gap-2"><span class="w-2 h-2 bg-emerald-500 rounded-full"></span> Waiting Area</h3>
+                <div class="flex-1 flex flex-col-reverse divide-y divide-y-reverse divide-slate-50">
+                    <div id="waiting-1" class="floor-row passenger-waiting"></div>
+                    <div id="waiting-2" class="floor-row passenger-waiting"></div>
+                    <div id="waiting-3" class="floor-row passenger-waiting"></div>
+                    <div id="waiting-4" class="floor-row passenger-waiting"></div>
+                    <div id="waiting-5" class="floor-row passenger-waiting"></div>
+                    <div id="waiting-6" class="floor-row passenger-waiting"></div>
+                    <div id="waiting-7" class="floor-row passenger-waiting"></div>
+                    <div id="waiting-8" class="floor-row passenger-waiting"></div>
+                    <div id="waiting-9" class="floor-row passenger-waiting"></div>
+                    <div id="waiting-10" class="floor-row passenger-waiting"></div>
+                </div>
+            </section>
+            <section class="w-[450px] bg-gray-950 rounded-2xl shadow-xl flex flex-col overflow-hidden border border-slate-800">
+                <div class="bg-gray-900 p-3 px-4 flex justify-between items-center border-b border-slate-800">
+                    <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><span class="w-1.5 h-1.5 bg-green-500 rounded-full"></span> System Terminal</h3>
+                    <span id="next-spawn-timer" class="text-[9px] font-mono text-slate-500 bg-black/40 px-2 py-0.5 rounded">IDLE</span>
+                </div>
+                <div class="flex-1 p-4 font-mono text-[11px] leading-relaxed overflow-y-auto text-emerald-400" id="log-box">
+                    <div class="text-slate-700 border-b border-slate-900 pb-2 mb-2 italic">>> Tech Core Monitoring Online.</div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        const CONFIG = { numFloors: 10, floorHeight: 55, moveTime: 1000, waitTime: 5000, specialProb: 0.1 };
+        const elevators = [
+            { id: 0, name: 'E1', currentFloor: 1, targetFloors: [], passengers: [], maxCap: 8, isSpecial: false, state: 'idle' },
+            { id: 1, name: 'E2', currentFloor: 1, targetFloors: [], passengers: [], maxCap: 8, isSpecial: false, state: 'idle' },
+            { id: 2, name: 'E3', currentFloor: 1, targetFloors: [], passengers: [], maxCap: 6, isSpecial: true, state: 'idle' }
+        ];
+
+        let waitingQueue = [];
+        let spawnTimer = null;
+        let audioCtx = null;
+        let bgmInterval = null;
+        
+        // --- Web Speech API (HTML Native) ---
+        const synth = window.speechSynthesis;
+        let speechUtterance = null;
+
+        function initAudioContext() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        // --- 強力熱血 BGM 合成器 ---
+        function playBGM() {
+            initAudioContext();
+            if (bgmInterval) return;
+            
+            // 音階與節奏定義
+            const melody = [523, 587, 659, 783, 880, 783, 659, 587];
+            const bass = [130, 164, 196, 261];
+            let beat = 0;
+
+            bgmInterval = setInterval(() => {
+                const time = audioCtx.currentTime;
+                const step = beat % 8;
+
+                // 1. 主旋律 (Arpeggio) - 提高音量與亮感
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = (step % 2 === 0) ? 'sawtooth' : 'triangle';
+                osc.frequency.setValueAtTime(melody[step], time);
+                gain.gain.setValueAtTime(0.04, time); // 增加音量
+                gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
+                osc.connect(gain).connect(audioCtx.destination);
+                osc.start(time); osc.stop(time + 0.2);
+
+                // 2. 重低音 Kick - 加強撞擊感
+                if (beat % 2 === 0) {
+                    const kick = audioCtx.createOscillator();
+                    const kGain = audioCtx.createGain();
+                    kick.frequency.setValueAtTime(180, time);
+                    kick.frequency.exponentialRampToValueAtTime(40, time + 0.1);
+                    kGain.gain.setValueAtTime(0.15, time); // 加強大鼓
+                    kGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
+                    kick.connect(kGain).connect(audioCtx.destination);
+                    kick.start(time); kick.stop(time + 0.15);
+                }
+
+                // 3. 節奏擦音 (White Noise Snare/Hi-hat) - 增加暢快感
+                if (beat % 2 === 1) {
+                    const bufferSize = audioCtx.sampleRate * 0.1;
+                    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                    const data = buffer.getChannelData(0);
+                    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                    
+                    const noise = audioCtx.createBufferSource();
+                    noise.buffer = buffer;
+                    const nGain = audioCtx.createGain();
+                    nGain.gain.setValueAtTime(0.03, time); // 擦音音量
+                    nGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.08);
+                    
+                    const filter = audioCtx.createBiquadFilter();
+                    filter.type = 'highpass';
+                    filter.frequency.setValueAtTime(1000, time);
+                    
+                    noise.connect(filter).connect(nGain).connect(audioCtx.destination);
+                    noise.start(time);
+                }
+
+                // 4. 深層低音 (Bassline)
+                if (beat % 4 === 0) {
+                    const bOsc = audioCtx.createOscillator();
+                    const bGain = audioCtx.createGain();
+                    bOsc.type = 'square';
+                    bOsc.frequency.setValueAtTime(bass[(beat/4) % bass.length], time);
+                    bGain.gain.setValueAtTime(0.05, time);
+                    bGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.3);
+                    bOsc.connect(bGain).connect(audioCtx.destination);
+                    bOsc.start(time); bOsc.stop(time + 0.35);
+                }
+                
+                beat++;
+            }, 250); // 提升 BPM 到約 120 (250ms per beat)
+        }
+
+        // 使用 Web Speech API 朗讀
+        function speakWithWebSpeech() {
+            initAudioContext();
+            const introText = document.getElementById('intro-text').innerText;
+            const activateBtn = document.getElementById('activate-tts-btn');
+            const repeatBtn = document.getElementById('repeat-tts-btn');
+            const indicator = document.getElementById('speaking-indicator');
+            const avatar = document.getElementById('guide-avatar');
+            const startBtn = document.getElementById('start-btn');
+
+            synth.cancel();
+
+            activateBtn.classList.add('hidden');
+            repeatBtn.classList.remove('hidden');
+            indicator.classList.remove('hidden');
+            avatar.classList.add('speaking');
+            
+            speechUtterance = new SpeechSynthesisUtterance(introText);
+            speechUtterance.lang = 'zh-TW';
+            speechUtterance.rate = 1.35; // 更輕快的語速
+            speechUtterance.pitch = 1.15; 
+
+            speechUtterance.onstart = () => {
+                document.getElementById('tts-label').innerText = "小智正在熱血解說中 (WebSpeech)...";
+            };
+
+            speechUtterance.onend = () => {
+                avatar.classList.remove('speaking');
+                document.getElementById('tts-label').innerText = "導覽完畢！您可以點擊重複聆聽，或直接啟動監控。";
+                document.getElementById('tts-label').classList.replace('text-blue-600', 'text-green-600');
+                startBtn.disabled = false;
+                startBtn.classList.remove('bg-slate-200', 'text-slate-400', 'cursor-not-allowed');
+                startBtn.classList.add('bg-blue-600', 'text-white', 'hover:bg-blue-700', 'shadow-blue-200');
+                startBtn.innerText = "立即啟動監控中心";
+            };
+
+            synth.speak(speechUtterance);
+        }
+
+        function skipIntro() {
+            synth.cancel();
+            enterSystem(">> 指令: 已跳過語音導覽，控制核心全速運轉中。");
+        }
+
+        function enterSystem(logMsg) {
+            const overlay = document.getElementById('intro-overlay');
+            overlay.style.opacity = '0';
+            setTimeout(() => {
+                overlay.style.display = 'none';
+                playBGM();
+                startSpawner();
+                updateRateUI(5);
+                addLog(logMsg, "text-blue-400 font-black");
+            }, 500);
+        }
+
+        window.addEventListener('load', () => {
+            document.getElementById('activate-tts-btn').addEventListener('click', speakWithWebSpeech);
+            document.getElementById('repeat-tts-btn').addEventListener('click', speakWithWebSpeech);
+            document.getElementById('skip-intro-btn').addEventListener('click', skipIntro);
+            document.getElementById('start-btn').addEventListener('click', () => enterSystem(">> 監測: 臺中市數位學習推動辦公室 - 調度系統已就緒"));
+        });
+
+        function updateRateUI(val) {
+            const display = document.getElementById('rate-display');
+            const valLabel = document.getElementById('rate-value');
+            const seconds = ((11 - val) * 1.5).toFixed(1);
+            if (valLabel) valLabel.innerText = seconds;
+            if (display) {
+                if (val <= 3) display.innerText = "緩慢";
+                else if (val <= 7) display.innerText = "一般";
+                else if (val <= 9) display.innerText = "快速";
+                else display.innerText = "極速";
+            }
+            startSpawner();
+        }
+
+        function startSpawner() {
+            if (spawnTimer) clearTimeout(spawnTimer);
+            const spawnRateInput = document.getElementById('spawn-rate');
+            const rateValue = spawnRateInput ? parseInt(spawnRateInput.value) : 5;
+            const finalDelay = (11 - rateValue) * 1500 + (Math.random() * 1000);
+            spawnTimer = setTimeout(() => { manualSpawn(); startSpawner(); }, finalDelay);
+            const timerEl = document.getElementById('next-spawn-timer');
+            if (timerEl) timerEl.innerText = `NEXT_LOAD: ${(finalDelay/1000).toFixed(1)}S`;
+        }
+
+        function manualSpawn() {
+            const count = Math.floor(Math.random() * 3) + 1;
+            for (let i = 0; i < count; i++) {
+                const fromFloor = Math.floor(Math.random() * CONFIG.numFloors) + 1;
+                let toFloor = Math.floor(Math.random() * CONFIG.numFloors) + 1;
+                while (toFloor === fromFloor) toFloor = Math.floor(Math.random() * CONFIG.numFloors) + 1;
+                const isDisabled = Math.random() < CONFIG.specialProb;
+                const passenger = { id: Math.random().toString(36).substr(2, 9), fromFloor, toFloor, isDisabled };
+                waitingQueue.push(passenger);
+                renderWaiting();
+                dispatch(passenger);
+            }
+        }
+
+        function clearWaiting() {
+            const count = waitingQueue.length;
+            if (count === 0) return;
+            waitingQueue = [];
+            elevators.forEach(e => { e.targetFloors = e.targetFloors.filter(tf => e.passengers.some(p => p.toFloor === tf)); });
+            renderWaiting();
+            addLog(`>> 操作: 已重置等候區域 (移除 ${count} 名住戶)`, 'text-rose-400');
+        }
+
+        function dispatch(p) {
+            addLog(`任務分析: ${p.fromFloor}F -> ${p.toFloor}F ${p.isDisabled ? '[♿ 優先]' : ''}`, 'text-emerald-400');
+            let best = null; let min = 100;
+            const candidates = elevators.filter(e => e.passengers.length < e.maxCap);
+            candidates.forEach(e => {
+                let score = Math.abs(e.currentFloor - p.fromFloor);
+                if (p.isDisabled && e.isSpecial) score -= 6;
+                if (!p.isDisabled && !e.isSpecial) score -= 2;
+                if (score < min) { min = score; best = e; }
+            });
+            if (best) {
+                if (!best.targetFloors.includes(p.fromFloor)) best.targetFloors.push(p.fromFloor);
+                processElevator(best.id);
+            }
+        }
+
+        async function processElevator(eid) {
+            const e = elevators[eid];
+            if (e.state !== 'idle' || e.targetFloors.length === 0) return;
+            const target = e.targetFloors[0];
+            if (target === e.currentFloor) {
+                e.state = 'open'; updateUI();
+                const initC = e.passengers.length;
+                e.passengers = e.passengers.filter(p => p.toFloor !== e.currentFloor);
+                if(initC > e.passengers.length) addLog(`[${e.name}] 任務完成 (${e.currentFloor}F)`);
+                const floorP = waitingQueue.filter(p => p.fromFloor === e.currentFloor);
+                for (let p of floorP) {
+                    if (e.passengers.length < e.maxCap) {
+                        if (p.isDisabled && !e.isSpecial && elevators[2].passengers.length < 6) continue;
+                        e.passengers.push(p);
+                        waitingQueue = waitingQueue.filter(w => w.id !== p.id);
+                        if (!e.targetFloors.includes(p.toFloor)) e.targetFloors.push(p.toFloor);
+                    }
+                }
+                renderWaiting(); updateUI();
+                await new Promise(r => setTimeout(r, CONFIG.waitTime));
+                e.targetFloors.shift(); e.state = 'idle';
+                processElevator(eid);
+            } else {
+                e.state = 'moving';
+                const dir = target > e.currentFloor ? 1 : -1;
+                await new Promise(r => setTimeout(r, CONFIG.moveTime));
+                e.currentFloor += dir;
+                updateUI(); e.state = 'idle';
+                processElevator(eid);
+            }
+        }
+
+        function updateUI() {
+            elevators.forEach(e => {
+                const el = document.getElementById(`elevator-${e.id}`);
+                const capEl = document.getElementById(`e${e.id}-cap`);
+                if (el) { el.style.bottom = `${(e.currentFloor - 1) * CONFIG.floorHeight}px`; el.classList.toggle('door-open', e.state === 'open'); }
+                if (capEl) capEl.innerText = `${e.passengers.length}/${e.maxCap}`;
+            });
+        }
+
+        function renderWaiting() {
+            for (let i = 1; i <= CONFIG.numFloors; i++) {
+                const container = document.getElementById(`waiting-${i}`);
+                if(!container) continue;
+                container.innerHTML = waitingQueue.filter(p => p.fromFloor === i).map(p => `<span class="icon-person ${p.isDisabled ? 'is-disabled' : 'text-slate-400'}">${p.isDisabled ? '♿' : '👤'}</span>`).join('');
+            }
+        }
+
+        function addLog(msg, colorClass = "text-emerald-500/80") {
+            const logBox = document.getElementById('log-box');
+            if (!logBox) return;
+            const time = new Date().toLocaleTimeString([], { hour12: false, minute:'2-digit', second:'2-digit' });
+            const div = document.createElement('div');
+            div.className = `mb-1 flex gap-2 ${colorClass}`;
+            div.innerHTML = `<span class="text-slate-700 font-black shrink-0">[${time}]</span> <span class="tracking-tight">${msg}</span>`;
+            logBox.appendChild(div);
+            logBox.scrollTop = logBox.scrollHeight;
+            if (logBox.children.length > 200) logBox.firstChild.remove();
+        }
+    </script>
+</body>
+</html>
